@@ -1,0 +1,34 @@
+<Project>
+  <Import Project="Game.local.props" Condition="Exists('$(MSBuildThisFileDirectory)Game.local.props')" />
+  <PropertyGroup>
+    <UnityBackend Condition="'$(UnityBackend)' == ''">IL2CPP</UnityBackend>
+    <TargetFramework Condition="'$(UnityBackend)' != 'Mono'">net6.0</TargetFramework>
+    <TargetFramework Condition="'$(UnityBackend)' == 'Mono'">net472</TargetFramework>
+    <LangVersion>10.0</LangVersion>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <MelonDir Condition="'$(MelonDir)' == ''">$(GameDir)\MelonLoader</MelonDir>
+    <LoaderRuntime>$(MelonDir)\net6</LoaderRuntime>
+    <LoaderRuntime Condition="'$(UnityBackend)' == 'Mono'">$(MelonDir)\net472</LoaderRuntime>
+    <UnityManagedDir Condition="'$(UnityManagedDir)' == '' and '$(UnityBackend)' == 'IL2CPP'">$(MelonDir)\Il2CppAssemblies</UnityManagedDir>
+    <DefineConstants Condition="'$(UnityBackend)' == 'IL2CPP'">$(DefineConstants);IL2CPP</DefineConstants>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(LoaderRuntime)\MelonLoader.dll" Private="false" />
+    <Reference Include="$(LoaderRuntime)\Il2CppInterop.Runtime.dll" Condition="'$(UnityBackend)' == 'IL2CPP'" Private="false" />
+    <Reference Include="$(UnityManagedDir)\Il2Cppmscorlib.dll" Condition="'$(UnityBackend)' == 'IL2CPP'" Private="false" />
+    <Reference Include="$(UnityManagedDir)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(UnityManagedDir)\UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="$(UnityManagedDir)\UnityEngine.AssetBundleModule.dll" Private="false" />
+    <Reference Include="$(UnityManagedDir)\UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="$(UnityManagedDir)\UnityEngine.UnityWebRequestModule.dll" Private="false" />
+    <Reference Include="$(UnityManagedDir)\UnityEngine.UnityWebRequestAudioModule.dll" Private="false" />
+    <Reference Include="$(UnityManagedDir)\UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(UnityManagedDir)\UnityEngine.UIModule.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckGameReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(UnityBackend)' != 'Mono' and '$(UnityBackend)' != 'IL2CPP'" Text="Choose UnityBackend=IL2CPP or Mono." />
+    <Error Condition="!Exists('$(LoaderRuntime)\MelonLoader.dll')" Text="Set GameDir in Game.local.props or pass -p:GameDir=... (missing $(LoaderRuntime)\MelonLoader.dll)." />
+    <Error Condition="!Exists('$(UnityManagedDir)\UnityEngine.CoreModule.dll')" Text="Check UnityManagedDir. Use MelonLoader\Il2CppAssemblies for IL2CPP or Game_Data\Managed for Mono." />
+  </Target>
+</Project>

@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <!-- Copy to Game.local.props and set the folder that contains MelonLoader. -->
+    <GameDir Condition="'$(GameDir)' == ''">D:\Games\MyGame</GameDir>
+
+    <!-- For a Mono game, uncomment both lines and adjust the *_Data folder.
+    <UnityBackend>Mono</UnityBackend>
+    <UnityManagedDir>$(GameDir)\MyGame_Data\Managed</UnityManagedDir>
+    -->
+  </PropertyGroup>
+</Project>

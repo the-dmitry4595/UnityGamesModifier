@@ -1,0 +1,11 @@
+# Visual Studio and local build settings
+.vs/
+*.user
+*.suo
+Game.local.props
+
+# Build outputs, symbols and local game references
+**/bin/
+**/obj/
+*.dll
+*.pdb
