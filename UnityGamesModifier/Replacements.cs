@@ -14,6 +14,11 @@ internal sealed class Replacements<T> where T : Object
     private readonly List<string> finished = new();
 
     internal bool Any => rules.Count != 0;
+    internal bool Loading => pending.Count != 0;
+
+    // Keep an existing replacement audible during hot reload.
+    internal bool WaitingForFirstLoad(string name) =>
+        name != null && pending.ContainsKey(name) && !rules.ContainsKey(name);
 
     internal void Register(string name, IEnumerator<T> loader)
     {
@@ -29,9 +34,10 @@ internal sealed class Replacements<T> where T : Object
         loader.Dispose();
     }
 
-    internal void Update()
+    internal bool Update()
     {
-        if (pending.Count == 0) return;
+        if (pending.Count == 0) return false;
+        bool changed = false;
         finished.Clear();
         foreach (var pair in pending)
         {
@@ -46,7 +52,7 @@ internal sealed class Replacements<T> where T : Object
                 if (!rules.TryGetValue(pair.Key, out var rule))
                     rules.Add(pair.Key, rule = new Rule());
                 rule.Swap(asset);
-                Modifier.Refresh();
+                changed = true;
                 MelonLogger.Msg($"[UGM] Loaded {typeof(T).Name} '{pair.Key}'.");
             }
             catch (Exception ex)
@@ -56,6 +62,7 @@ internal sealed class Replacements<T> where T : Object
             finished.Add(pair.Key);
         }
         foreach (string name in finished) Cancel(name);
+        return changed;
     }
 
     internal bool TryMatch(T current, out Rule rule)
@@ -101,6 +108,23 @@ internal sealed class Replacements<T> where T : Object
                 release?.Invoke();
                 throw;
             }
+            AddBinding(owner, original, read, write, release);
+        }
+
+        // An AudioSource has a single clip slot, even if the game assigns it repeatedly.
+        internal void TrackSingle(Object owner, T original, Func<T> read, Action<T> write)
+        {
+            for (int i = 0; i < bindings.Count; i++)
+            {
+                if (bindings[i].Owner != owner) continue;
+                bindings[i] = new Binding(owner, original, read, write, null);
+                return;
+            }
+            AddBinding(owner, original, read, write, null);
+        }
+
+        private void AddBinding(Object owner, T original, Func<T> read, Action<T> write, Action release)
+        {
             if (bindings.Count == 0) MelonLogger.Msg($"[UGM] Applied {typeof(T).Name} '{Asset.name}'.");
             bindings.Add(new Binding(owner, original, read, write, release));
         }
@@ -148,7 +172,7 @@ internal sealed class Replacements<T> where T : Object
 
         private sealed class Binding
         {
-            private readonly Object owner;
+            internal readonly Object Owner;
             private readonly Func<T> read;
             internal readonly T Original;
             internal readonly Action<T> Write;
@@ -156,7 +180,7 @@ internal sealed class Replacements<T> where T : Object
 
             internal Binding(Object owner, T original, Func<T> read, Action<T> write, Action release)
             {
-                this.owner = owner;
+                Owner = owner;
                 Original = original;
                 this.read = read;
                 Write = write;
@@ -165,7 +189,7 @@ internal sealed class Replacements<T> where T : Object
 
             internal bool StillAssigned(T expected)
             {
-                try { return owner && read() == expected; }
+                try { return Owner && read() == expected; }
                 catch (Exception ex)
                 {
                     MelonLogger.Warning($"[UGM] Lost asset binding: {ex.Message}");

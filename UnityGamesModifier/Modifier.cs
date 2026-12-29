@@ -15,20 +15,19 @@ namespace UnityGamesModifier;
 /// <summary>Call from MelonLoader callbacks on Unity's main thread. Relative paths start in UserData.</summary>
 public static class Modifier
 {
-    private static readonly Replacements<AudioClip> Audio = new();
     private static readonly Replacements<Texture> Textures = new();
     private static IEnumerator<bool> scan;
     private static bool requested;
     private static float nextScan;
 
-    /// <summary>Seconds between scans for late arrivals. Set to zero for event-driven scans only.</summary>
+    /// <summary>Seconds between texture scans. Audio fallback scans wait at most 0.5 s. Zero disables both timers.</summary>
     public static float RescanInterval { get; set; } = 5f;
 
     /// <summary>Replace AudioSource clips by Unity asset name. Loading completes on subsequent frames.</summary>
     public static void ReplaceAudio(string clipName, string filePath)
     {
         string path = AssetFiles.Resolve(filePath, ".wav", ".ogg", ".mp3");
-        Audio.Register(clipName, AssetFiles.LoadAudio(clipName, path));
+        AudioPlayback.Register(clipName, path);
     }
 
     /// <summary>Replace material, RawImage and unpacked sprite textures. Use linear for non-color data.</summary>
@@ -39,7 +38,7 @@ public static class Modifier
     }
 
     /// <summary>Cancel pending work and restore clips still controlled by this rule.</summary>
-    public static bool RemoveAudio(string clipName) => Audio.Remove(clipName);
+    public static bool RemoveAudio(string clipName) => AudioPlayback.Remove(clipName);
 
     /// <summary>Cancel pending work and restore textures still controlled by this rule.</summary>
     public static bool RemoveTexture(string textureName) => Textures.Remove(textureName);
@@ -50,7 +49,20 @@ public static class Modifier
         Models.Spawn(AssetFiles.Resolve(bundlePath), prefabName, position, rotation, onUpdate);
 
     /// <summary>Queue another scan, including objects loaded since the previous scan.</summary>
-    public static void Refresh() => requested = true;
+    public static void Refresh()
+    {
+        AudioPlayback.RequestScan();
+        requested = true;
+    }
+
+    internal static void SceneLoaded()
+    {
+        // Drop the previous scene's iterator instead of waiting for it to finish.
+        scan?.Dispose();
+        scan = null;
+        requested = true;
+        AudioPlayback.ScanNow();
+    }
 
     public static string[] GetLoadedAudioNames() => Names<AudioClip>();
     public static string[] GetLoadedTextureNames() => Names<Texture2D>();
@@ -63,14 +75,14 @@ public static class Modifier
     internal static void Update()
     {
         Models.Update();
-        Audio.Update();
-        Textures.Update();
+        AudioPlayback.Update();
+        if (Textures.Update()) requested = true;
         if (scan == null)
         {
-            if (!Audio.Any && !Textures.Any) return;
+            if (!Textures.Any) return;
             if (!requested && (RescanInterval <= 0 || Time.realtimeSinceStartup < nextScan)) return;
             requested = false;
-            scan = Scan().GetEnumerator();
+            scan = ScanTextures().GetEnumerator();
         }
 
         // Bound managed work per frame. Unity's Find calls themselves are synchronous.
@@ -86,15 +98,8 @@ public static class Modifier
         nextScan = Time.realtimeSinceStartup + RescanInterval;
     }
 
-    private static IEnumerable<bool> Scan()
+    private static IEnumerable<bool> ScanTextures()
     {
-        if (Audio.Any)
-        {
-            Audio.Prune();
-            foreach (var step in Visit<AudioSource>(ApplyAudio)) yield return step;
-        }
-        if (!Textures.Any) yield break;
-
         Textures.Prune();
         foreach (var step in Visit<Material>(ApplyMaterial, true)) yield return step;
         foreach (var step in Visit<RawImage>(ApplyImage)) yield return step;
@@ -115,23 +120,6 @@ public static class Modifier
             }
             yield return true;
         }
-    }
-
-    private static void ApplyAudio(AudioSource source)
-    {
-        var original = source.clip;
-        if (Audio.TryMatch(original, out var rule))
-            rule.Bind(source, original, () => source.clip, next => SetClip(source, next));
-    }
-
-    private static void SetClip(AudioSource source, AudioClip next)
-    {
-        bool playing = source.isPlaying;
-        float time = playing ? source.time : 0f;
-        source.clip = next;
-        if (!playing || !next) return;
-        if (time > 0 && time < next.length) source.time = time;
-        source.Play();
     }
 
     private static void ApplyMaterial(Material material)
@@ -176,7 +164,7 @@ public static class Modifier
 #endif
     }
 
-    private static IEnumerable<T> Find<T>(bool includeAssets) where T : Object
+    internal static IEnumerable<T> Find<T>(bool includeAssets) where T : Object
     {
 #if IL2CPP
         var type = Il2CppType.Of<T>();
@@ -192,7 +180,7 @@ public static class Modifier
     {
         scan?.Dispose();
         scan = null;
-        Audio.Clear();
+        AudioPlayback.Clear();
         Textures.Clear();
         Models.Clear();
         requested = false;
